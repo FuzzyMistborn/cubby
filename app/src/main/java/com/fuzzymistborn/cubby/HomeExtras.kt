@@ -47,6 +47,26 @@ enum class TileColor(val label: String, val color: Color) {
     }
 }
 
+/** How big tiles and icons are drawn; [scale] multiplies the tile and icon sizes. */
+enum class IconSize(val label: String, val scale: Float) {
+    SMALL("Small", 0.8f),
+    NORMAL("Normal", 1f),
+    LARGE("Large", 1.25f);
+
+    companion object {
+        fun fromName(name: String?): IconSize = entries.firstOrNull { it.name == name } ?: NORMAL
+    }
+}
+
+/** Parent-chosen look and feel of the kid home screen. */
+data class DisplayOptions(
+    /** Icon-only tiles (the app name stays available to screen readers). */
+    val hideLabels: Boolean = false,
+    val iconSize: IconSize = IconSize.NORMAL,
+    /** Light vibration when a drag starts, a folder forms or an item is dropped. */
+    val haptics: Boolean = true,
+)
+
 /** Type-to-find over the apps the kids can see; tapping a result launches it. */
 @Composable
 fun SearchDialog(apps: List<AppEntry>, onLaunch: (String) -> Unit, onDismiss: () -> Unit) {

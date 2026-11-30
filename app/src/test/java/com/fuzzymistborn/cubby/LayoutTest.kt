@@ -71,6 +71,33 @@ class LayoutTest {
     }
 
     @Test
+    fun groupAppsBuildsOneFolderAfterPins() {
+        val base = Layout.stock(listOf("a", "b", "c", "d", "e")).pin("a")
+        val l = base.groupApps(listOf("d", "c", "x", "a"), " Games ", locked = true) { "g" }
+        assertEquals(
+            listOf(Item.App("a"), Item.Folder("g", "Games", listOf("d", "c"), locked = true), Item.App("b"), Item.App("e")),
+            l.pages[0],
+        )
+    }
+
+    @Test
+    fun groupAppsPullsFromFoldersAndFavorites() {
+        val start = Layout.stock(listOf("a", "b", "c", "d", "e")).mergeInto("a", "b") { "f1" }
+            .move("c", Dest.Favorites(0))
+        val l = start.groupApps(listOf("a", "c", "d"), "") { "g" }
+        // f1 is left with one app so it dissolves; c leaves favorites.
+        assertEquals(emptyList<String>(), l.favorites)
+        assertEquals(listOf(Item.Folder("g", DEFAULT_FOLDER_NAME, listOf("a", "c", "d")), Item.App("b"), Item.App("e")), l.pages[0])
+    }
+
+    @Test
+    fun groupAppsNeedsTwoApps() {
+        val l = Layout.stock(abc)
+        assertEquals(l, l.groupApps(listOf("a"), "Solo"))
+        assertEquals(l, l.groupApps(listOf("a", "zzz"), "Solo"))
+    }
+
+    @Test
     fun renameFallsBackToDefault() {
         val l = Layout.stock(abc).mergeInto("a", "b") { "f1" }
         assertEquals("Games", (l.renameFolder(FOLDER_PREFIX + "f1", " Games ").pages[0][0] as Item.Folder).name)

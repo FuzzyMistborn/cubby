@@ -57,6 +57,19 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_SEARCH, true)
         set(value) = sp.edit().putBoolean(KEY_SEARCH, value).apply()
 
+    var hideLabels: Boolean
+        get() = sp.getBoolean(KEY_HIDE_LABELS, false)
+        set(value) = sp.edit().putBoolean(KEY_HIDE_LABELS, value).apply()
+
+    /** Name of an [IconSize]; unknown or missing means normal. */
+    var iconSize: String
+        get() = sp.getString(KEY_ICON_SIZE, null) ?: IconSize.NORMAL.name
+        set(value) = sp.edit().putString(KEY_ICON_SIZE, value).apply()
+
+    var haptics: Boolean
+        get() = sp.getBoolean(KEY_HAPTICS, true)
+        set(value) = sp.edit().putBoolean(KEY_HAPTICS, value).apply()
+
     /** Name of a [TileColor]; unknown or missing falls back to white. */
     var tileColor: String
         get() = sp.getString(KEY_TILE_COLOR, null) ?: TileColor.WHITE.name
@@ -203,6 +216,9 @@ class Prefs(context: Context) {
         const val KEY_LAYOUT_LOCKED = "layout_locked"
         const val KEY_FAVORITES = "favorites_enabled"
         const val KEY_SEARCH = "search_enabled"
+        const val KEY_HIDE_LABELS = "hide_labels"
+        const val KEY_ICON_SIZE = "icon_size"
+        const val KEY_HAPTICS = "haptics"
         const val KEY_TILE_COLOR = "tile_color"
         const val KEY_BACKGROUND = "background"
         const val KEY_ONBOARDED = "onboarding_done"

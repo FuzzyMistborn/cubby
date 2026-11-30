@@ -178,6 +178,35 @@ data class Layout(
         return if (next == this) this else next
     }
 
+    /**
+     * Gathers [pkgs] into one new folder on page 1, just after the pinned apps. Apps leave wherever they
+     * are now (page, other folder, favorites); pinned apps and ones not in the layout are skipped.
+     * Unchanged if fewer than two apps qualify, since a one-app folder would just dissolve.
+     */
+    fun groupApps(
+        pkgs: Collection<String>,
+        name: String,
+        locked: Boolean = false,
+        newId: () -> String = ::newFolderId,
+    ): Layout {
+        val here = layoutPackages().toSet()
+        val chosen = pkgs.filter { it in here && it !in pinned }.distinct()
+        if (chosen.size < 2) return this
+        val gone = chosen.toSet()
+        val stripped = pages.map { page ->
+            page.mapNotNull { item ->
+                when {
+                    item is Item.App -> item.takeIf { it.pkg !in gone }
+                    else -> (item as Item.Folder).let { it.copy(apps = it.apps.filterNot { a -> a in gone }) }
+                }
+            }
+        }
+        val front = stripped[0].takeWhile { it is Item.App && it.pkg in pinned }.size
+        val folder = Item.Folder(newId(), name.trim().ifEmpty { DEFAULT_FOLDER_NAME }, chosen, locked)
+        val first = stripped[0].toMutableList().apply { add(front, folder) }
+        return copy(pages = listOf<List<Item>>(first) + stripped.drop(1), favorites = favorites - gone).normalize()
+    }
+
     fun setFolderLocked(folderKey: String, locked: Boolean): Layout = copy(
         pages = pages.map { page ->
             page.map { if (it is Item.Folder && it.key == folderKey) it.copy(locked = locked) else it }

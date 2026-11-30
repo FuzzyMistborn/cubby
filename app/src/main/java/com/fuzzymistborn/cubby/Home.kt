@@ -78,6 +78,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -107,6 +109,9 @@ private val MIN_TILE_ICON = 48.dp
 
 /** Tile height not available to the icon: padding, gap above the label and two label lines. */
 private val TILE_CHROME = 78.dp
+
+/** Same, with no label: just the padding and a little air around the icon. */
+private val TILE_CHROME_NO_LABEL = 30.dp
 private val MIN_TILE_WIDTH = 150.dp
 private val TILE_GAP = 12.dp
 private val GRID_TOP_PADDING = 12.dp
@@ -147,18 +152,26 @@ private class GridSpec(val columns: Int, val rows: Int, val tileHeight: Dp, val 
  * Landscape gets [LANDSCAPE_ROWS] rows with the tile height (and icon) shrunk to fit; portrait fits as
  * many full-height tiles as there is room for. Either way at least one row; spare room stays empty.
  */
-private fun gridSpec(size: IntSize, density: Density): GridSpec? {
+private fun gridSpec(size: IntSize, density: Density, display: DisplayOptions): GridSpec? {
     if (size.width <= 0 || size.height <= 0) return null
     with(density) {
+        val scale = display.iconSize.scale
+        // Landscape must still fit its rows, so only the upper bounds grow with a larger icon size.
+        val minScale = minOf(scale, 1f)
+        val chrome = if (display.hideLabels) TILE_CHROME_NO_LABEL else TILE_CHROME
+        val maxIcon = TILE_ICON * scale
+        val minIcon = MIN_TILE_ICON * minScale
+        val maxTile = if (display.hideLabels) maxIcon + chrome else MAX_TILE_HEIGHT * scale
+        val minTile = if (display.hideLabels) minIcon + chrome else MIN_TILE_HEIGHT * minScale
         val gap = TILE_GAP.toPx()
         val width = size.width - 2 * GRID_SIDE_PADDING.toPx()
         val height = size.height - GRID_TOP_PADDING.toPx() - GRID_BOTTOM_PADDING.toPx()
-        val columns = ((width + gap) / (MIN_TILE_WIDTH.toPx() + gap)).toInt().coerceAtLeast(1)
+        val columns = ((width + gap) / (MIN_TILE_WIDTH.toPx() * scale + gap)).toInt().coerceAtLeast(1)
         fun fit(tile: Dp) = ((height + gap) / (tile.toPx() + gap)).toInt().coerceAtLeast(1)
         val landscape = size.width > size.height
-        val rows = if (landscape) minOf(LANDSCAPE_ROWS, fit(MIN_TILE_HEIGHT)) else fit(MAX_TILE_HEIGHT)
-        val tile = ((height - (rows - 1) * gap) / rows).toDp().coerceIn(MIN_TILE_HEIGHT, MAX_TILE_HEIGHT)
-        val icon = (tile - TILE_CHROME).coerceIn(MIN_TILE_ICON, TILE_ICON)
+        val rows = if (landscape) minOf(LANDSCAPE_ROWS, fit(minTile)) else fit(maxTile)
+        val tile = ((height - (rows - 1) * gap) / rows).toDp().coerceIn(minTile, maxTile)
+        val icon = (tile - chrome).coerceIn(minIcon, maxIcon)
         return GridSpec(columns, rows, tile, icon)
     }
 }
@@ -198,6 +211,7 @@ fun HomeScreen(
     favoritesEnabled: Boolean,
     locked: Boolean,
     tileColor: TileColor,
+    display: DisplayOptions,
     background: HomeBackground,
     photo: ImageBitmap?,
     searchEnabled: Boolean,
@@ -228,7 +242,14 @@ fun HomeScreen(
     // Pages never scroll: the grid is sized from the room the pager has, and what doesn't fit
     // spills onto the next page.
     var pagerSize by remember { mutableStateOf(IntSize.Zero) }
-    val grid = remember(pagerSize, density) { gridSpec(pagerSize, density) }
+    val grid = remember(pagerSize, density, display.iconSize, display.hideLabels) {
+        gridSpec(pagerSize, density, display)
+    }
+    val haptic = LocalHapticFeedback.current
+    val hapticsOn by rememberUpdatedState(display.haptics)
+    fun buzz(type: HapticFeedbackType) {
+        if (hapticsOn) haptic.performHapticFeedback(type)
+    }
     val currentCapacity by rememberUpdatedState(grid?.capacity ?: 0)
     fun applyLayout(next: Layout) {
         val paged = next.enforcePinned(reorder = parentMode).paginate(currentCapacity)
@@ -377,7 +398,9 @@ fun HomeScreen(
                     hoverSince = now
                     mergeTarget = null
                 } else if (now - hoverSince > MERGE_DWELL_MS) {
-                    change(l.mergeInto(d.key, target))
+                    val merged = l.mergeInto(d.key, target)
+                    if (merged != l) buzz(HapticFeedbackType.TextHandleMove)
+                    change(merged)
                     mergeTarget = null
                     hoverKey = null
                 } else if (now - hoverSince > MERGE_HINT_MS) {
@@ -449,6 +472,7 @@ fun HomeScreen(
                     if (moved != null) return@awaitEachGesture
 
                     editing = true
+                    buzz(HapticFeedbackType.LongPress)
                     val start = down.position + origin
                     drag = DragState(startKey, start, start - startRect.topLeft, startRect.size)
                     while (true) {
@@ -459,6 +483,7 @@ fun HomeScreen(
                         drag = drag?.copy(pointer = change.position + origin)
                     }
                     drag = null
+                    buzz(HapticFeedbackType.TextHandleMove)
                     dockActive = false
                     mergeTarget = null
                     val settled = latest.value.normalize().enforcePinned(reorder = parentMode).paginate(currentCapacity)
@@ -509,6 +534,7 @@ fun HomeScreen(
                             item = item,
                             byPkg = byPkg,
                             iconSize = grid?.iconSize ?: TILE_ICON,
+                            showLabel = !display.hideLabels,
                             highlight = item.key == mergeTarget,
                             tileColor = tileColor.color,
                             modifier = Modifier
@@ -644,6 +670,7 @@ fun HomeScreen(
                     item = item,
                     byPkg = byPkg,
                     iconSize = grid?.iconSize ?: TILE_ICON,
+                    showLabel = !display.hideLabels,
                     highlight = false,
                     tileColor = tileColor.color,
                     modifier = Modifier
@@ -773,6 +800,7 @@ private fun ItemTile(
     item: Item,
     byPkg: Map<String, AppEntry>,
     iconSize: Dp,
+    showLabel: Boolean,
     highlight: Boolean,
     tileColor: Color,
     modifier: Modifier,
@@ -781,10 +809,10 @@ private fun ItemTile(
     when (item) {
         is Item.App -> {
             val app = byPkg[item.pkg] ?: return
-            TileBody(app.label, highlight, tileColor, modifier, onClick) { AppIcon(app, iconSize) }
+            TileBody(app.label, showLabel, highlight, tileColor, modifier, onClick) { AppIcon(app, iconSize) }
         }
 
-        is Item.Folder -> TileBody(item.name, highlight, tileColor, modifier, onClick) {
+        is Item.Folder -> TileBody(item.name, showLabel, highlight, tileColor, modifier, onClick) {
             FolderIcon(item, byPkg, iconSize)
         }
     }
@@ -793,6 +821,7 @@ private fun ItemTile(
 @Composable
 private fun TileBody(
     label: String,
+    showLabel: Boolean,
     highlight: Boolean,
     tileColor: Color,
     modifier: Modifier,
@@ -806,18 +835,22 @@ private fun TileBody(
             .clip(RoundedCornerShape(28.dp))
             .background(if (highlight) Color(0xFFFFE08A) else tileColor.copy(alpha = 0.88f))
             .clickable(onClick = onClick)
+            // Without a visible label, screen readers still need the name.
+            .then(if (showLabel) Modifier else Modifier.semantics { contentDescription = label })
             .padding(12.dp),
     ) {
         icon()
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            color = Color.Black,
-            modifier = Modifier.padding(top = 6.dp),
-        )
+        if (showLabel) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = Color.Black,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
     }
 }
 
