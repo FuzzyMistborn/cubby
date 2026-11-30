@@ -180,7 +180,7 @@ data class Layout(
 
     /**
      * Gathers [pkgs] into one new folder on page 1, just after the pinned apps. Apps leave wherever they
-     * are now (page, other folder, favorites); pinned apps and ones not in the layout are skipped.
+     * are now (page, other folder, favorites); pinned apps, apps in locked folders and ones not in the layout are skipped.
      * Unchanged if fewer than two apps qualify, since a one-app folder would just dissolve.
      */
     fun groupApps(
@@ -190,7 +190,9 @@ data class Layout(
         newId: () -> String = ::newFolderId,
     ): Layout {
         val here = layoutPackages().toSet()
-        val chosen = pkgs.filter { it in here && it !in pinned }.distinct()
+        // Apps in a locked folder stay there: pulling them out would hand them to kids without the PIN.
+        val locks = lockedApps()
+        val chosen = pkgs.filter { it in here && it !in pinned && it !in locks }.distinct()
         if (chosen.size < 2) return this
         val gone = chosen.toSet()
         val stripped = pages.map { page ->

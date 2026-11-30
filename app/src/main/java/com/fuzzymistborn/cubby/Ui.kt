@@ -373,6 +373,7 @@ fun LauncherRoot(
                 },
                 tileColor = tileColor,
                 display = display,
+                lockedApps = layout.lockedApps(),
                 onDisplayChange = {
                     display = it
                     prefs.hideLabels = it.hideLabels
@@ -380,8 +381,13 @@ fun LauncherRoot(
                     prefs.haptics = it.haptics
                 },
                 onGroupApps = { pkgs, name, locked ->
-                    saveLayout(layout.groupApps(pkgs, name, locked))
-                    Toast.makeText(context, "Folder created on page 1", Toast.LENGTH_SHORT).show()
+                    val grouped = layout.groupApps(pkgs, name, locked)
+                    if (grouped == layout) {
+                        Toast.makeText(context, "Couldn't make a folder from those apps", Toast.LENGTH_SHORT).show()
+                    } else {
+                        saveLayout(grouped)
+                        Toast.makeText(context, "Folder created on page 1", Toast.LENGTH_SHORT).show()
+                    }
                 },
                 onTileColorChange = {
                     tileColor = it
@@ -392,13 +398,14 @@ fun LauncherRoot(
                     background = it
                     prefs.background = it.name
                 },
+                // Not flagged as a picker: Settings is wide open, so leaving Cubby from there must still
+                // reset to the kid view rather than leave the parent screen waiting behind it.
                 onAppInfo = { pkg ->
-                    onPickerOpen(true)
                     runCatching {
                         systemScreen.launch(
                             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null)),
                         )
-                    }.onFailure { onPickerOpen(false) }
+                    }
                 },
                 onUninstall = { pkg ->
                     onPickerOpen(true)
@@ -659,6 +666,7 @@ private fun ParentScreen(
     onSearchEnabledChange: (Boolean) -> Unit,
     tileColor: TileColor,
     display: DisplayOptions,
+    lockedApps: Set<String>,
     onDisplayChange: (DisplayOptions) -> Unit,
     onGroupApps: (List<String>, String, Boolean) -> Unit,
     onTileColorChange: (TileColor) -> Unit,
@@ -911,7 +919,7 @@ private fun ParentScreen(
         }
         if (grouping) {
             GroupAppsDialog(
-                apps = apps.filter { it.packageName !in hidden && it.packageName !in pinned },
+                apps = apps.filter { it.packageName !in hidden && it.packageName !in pinned && it.packageName !in lockedApps },
                 onCreate = { pkgs, name, locked ->
                     grouping = false
                     onGroupApps(pkgs, name, locked)

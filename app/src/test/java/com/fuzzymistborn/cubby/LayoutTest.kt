@@ -91,6 +91,16 @@ class LayoutTest {
     }
 
     @Test
+    fun groupAppsLeavesLockedFolderAppsAlone() {
+        val start = Layout.stock(listOf("a", "b", "c", "d")).mergeInto("a", "b") { "f1" }
+            .setFolderLocked(FOLDER_PREFIX + "f1", true)
+        val l = start.groupApps(listOf("a", "c", "d"), "G") { "g" }
+        assertEquals(listOf(Item.Folder("f1", DEFAULT_FOLDER_NAME, listOf("b", "a"), locked = true), Item.Folder("g", "G", listOf("c", "d"))), l.pages[0].sortedBy { it.key })
+        // With only one free app left there is nothing to group.
+        assertEquals(start, start.groupApps(listOf("a", "c"), "G"))
+    }
+
+    @Test
     fun groupAppsNeedsTwoApps() {
         val l = Layout.stock(abc)
         assertEquals(l, l.groupApps(listOf("a"), "Solo"))
