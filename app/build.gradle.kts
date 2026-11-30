@@ -5,7 +5,10 @@ plugins {
 
 android {
     namespace = "com.fuzzymistborn.cubby"
-    compileSdk = 37
+    // Compose 1.13 needs API 37.1+. compileSdk only unlocks newer APIs; targetSdk (behavior) stays put.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.fuzzymistborn.cubby"
@@ -53,7 +56,7 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.ui:ui")
