@@ -32,11 +32,15 @@ Minimum Android version is 10 (API 29).
   at the screen edge to move it to the next (or a new) page. Folders hold apps only.
 - Optional dock: a compact pill of up to 6 favorite apps at the bottom that apps can be dragged into.
 - Optional Search button to find apps by name.
-- Tile color presets (white, sky, mint, peach, lavender).
+- Tile color presets (white, sky, mint, peach, lavender), optional icon-only tiles, three icon sizes,
+  and a light vibration while dragging (all set by a parent).
 - Home backgrounds: the system wallpaper (default), gradient presets, or a photo a parent picks.
 
 **For parents** (long-press the faint "Parents" text at the bottom right, then enter the PIN)
 - Choose which apps the kids can see; show all / hide all, with search.
+- "Group apps…": pick several apps, name the group and (optionally) lock it with the PIN; Cubby makes
+  one folder on page 1.
+- Tap an app's name for app info or to uninstall it.
 - Allow a hidden app for 1 hour, 4 hours or the rest of the day; it hides itself again afterwards.
 - Hide newly installed apps until approved (they show as "New" in the list).
 - Pin up to 6 apps to the start of page 1 (kids can't move them), and arrange the home screen yourself

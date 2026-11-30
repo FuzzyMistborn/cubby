@@ -24,6 +24,11 @@ Family Link does enforcement; this app is only the friendly layer. See README.md
 - `HomeExtras.kt`: `SearchDialog` and the `TileColor` presets (a clock/date was tried and removed on
   purpose; don't re-add it). `foldNewApps` (in `Layout.kt`) implements "hide new apps
   until approved" using `Prefs.knownApps`/`pendingApps`.
+- Display options (`DisplayOptions` in `HomeExtras.kt`: `hideLabels`, `IconSize` scale, `haptics`; prefs and
+  backup fields with defaults): `gridSpec` takes them, so they change tile capacity (existing `expand`/`paginate`
+  handles that). Only upper tile/icon bounds scale with icon size, so landscape still gets 3 rows. Hidden labels
+  stay as a `contentDescription`. `Layout.groupApps` backs the parent "Group apps…" dialog (one-shot folder,
+  skips pinned apps, needs 2+).
 - `Background.kt`: `HomeBackground` (system wallpaper, gradient presets, `PHOTO`) and the photo store
   (`filesDir/home_background.jpg`, downscaled to 2048px). Backups carry only the name; a restored `PHOTO`
   with no file falls back to the system wallpaper.

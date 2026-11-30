@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.text.format.DateUtils
@@ -26,10 +27,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -40,6 +44,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -98,6 +103,9 @@ fun LauncherRoot(
     var hideNewApps by remember { mutableStateOf(prefs.hideNewApps) }
     var searchEnabled by remember { mutableStateOf(prefs.searchEnabled) }
     var tileColor by remember { mutableStateOf(TileColor.fromName(prefs.tileColor)) }
+    var display by remember {
+        mutableStateOf(DisplayOptions(prefs.hideLabels, IconSize.fromName(prefs.iconSize), prefs.haptics))
+    }
     var background by remember {
         val saved = HomeBackground.fromName(prefs.background)
         mutableStateOf(if (saved == HomeBackground.PHOTO && !hasBackgroundPhoto(context)) HomeBackground.SYSTEM else saved)
@@ -140,6 +148,7 @@ fun LauncherRoot(
         val json = Backup(
             layout, hidden, layoutLocked, favoritesEnabled, hideNewApps,
             searchEnabled, tileColor.name, background.name, wifiOnly,
+            display.hideLabels, display.iconSize.name, display.haptics,
         ).toJson()
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
@@ -165,6 +174,12 @@ fun LauncherRoot(
                 pendingImport = backup
             }
         }
+    }
+
+    // App info and the system uninstall prompt are other activities: keep the parent screen open
+    // while they cover this one, and drop the flag when they hand back.
+    val systemScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        onPickerOpen(false)
     }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -308,6 +323,7 @@ fun LauncherRoot(
                 favoritesEnabled = favoritesEnabled,
                 locked = layoutLocked,
                 tileColor = tileColor,
+                display = display,
                 background = background,
                 photo = photo,
                 searchEnabled = searchEnabled,
@@ -331,6 +347,7 @@ fun LauncherRoot(
                     favoritesEnabled = favoritesEnabled,
                     locked = false,
                     tileColor = tileColor,
+                    display = display,
                     background = background,
                     photo = photo,
                     searchEnabled = false,
@@ -355,6 +372,23 @@ fun LauncherRoot(
                     prefs.searchEnabled = it
                 },
                 tileColor = tileColor,
+                display = display,
+                lockedApps = layout.lockedApps(),
+                onDisplayChange = {
+                    display = it
+                    prefs.hideLabels = it.hideLabels
+                    prefs.iconSize = it.iconSize.name
+                    prefs.haptics = it.haptics
+                },
+                onGroupApps = { pkgs, name, locked ->
+                    val grouped = layout.groupApps(pkgs, name, locked)
+                    if (grouped == layout) {
+                        Toast.makeText(context, "Couldn't make a folder from those apps", Toast.LENGTH_SHORT).show()
+                    } else {
+                        saveLayout(grouped)
+                        Toast.makeText(context, "Folder created on page 1", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 onTileColorChange = {
                     tileColor = it
                     prefs.tileColor = it.name
@@ -363,6 +397,27 @@ fun LauncherRoot(
                 onBackgroundChange = {
                     background = it
                     prefs.background = it.name
+                },
+                // Not flagged as a picker: Settings is wide open, so leaving Cubby from there must still
+                // reset to the kid view rather than leave the parent screen waiting behind it.
+                onAppInfo = { pkg ->
+                    runCatching {
+                        systemScreen.launch(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null)),
+                        )
+                    }
+                },
+                onUninstall = { pkg ->
+                    onPickerOpen(true)
+                    runCatching {
+                        systemScreen.launch(
+                            Intent(Intent.ACTION_DELETE, Uri.fromParts("package", pkg, null))
+                                .putExtra(Intent.EXTRA_RETURN_RESULT, true),
+                        )
+                    }.onFailure {
+                        onPickerOpen(false)
+                        Toast.makeText(context, "Couldn't open the uninstall screen", Toast.LENGTH_SHORT).show()
+                    }
                 },
                 onPickPhoto = {
                     onPickerOpen(true)
@@ -465,6 +520,10 @@ fun LauncherRoot(
                     hideNewApps = b.hideNewApps
                     searchEnabled = b.searchEnabled
                     tileColor = TileColor.fromName(b.tileColor)
+                    display = DisplayOptions(b.hideLabels, IconSize.fromName(b.iconSize), b.haptics)
+                    prefs.hideLabels = display.hideLabels
+                    prefs.iconSize = display.iconSize.name
+                    prefs.haptics = display.haptics
                     background = HomeBackground.fromName(b.background)
                         .takeIf { it != HomeBackground.PHOTO || hasBackgroundPhoto(context) } ?: HomeBackground.SYSTEM
                     pending = emptySet()
@@ -606,10 +665,16 @@ private fun ParentScreen(
     searchEnabled: Boolean,
     onSearchEnabledChange: (Boolean) -> Unit,
     tileColor: TileColor,
+    display: DisplayOptions,
+    lockedApps: Set<String>,
+    onDisplayChange: (DisplayOptions) -> Unit,
+    onGroupApps: (List<String>, String, Boolean) -> Unit,
     onTileColorChange: (TileColor) -> Unit,
     background: HomeBackground,
     onBackgroundChange: (HomeBackground) -> Unit,
     onPickPhoto: () -> Unit,
+    onAppInfo: (String) -> Unit,
+    onUninstall: (String) -> Unit,
     parentTimeout: Int,
     onParentTimeoutChange: (Int) -> Unit,
     hideNewApps: Boolean,
@@ -638,6 +703,8 @@ private fun ParentScreen(
 ) {
     var confirmReset by remember { mutableStateOf(false) }
     var allowFor by remember { mutableStateOf<AppEntry?>(null) }
+    var manage by remember { mutableStateOf<AppEntry?>(null) }
+    var grouping by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val shown = remember(apps, query) {
         apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
@@ -723,6 +790,26 @@ private fun ParentScreen(
                             )
                         }
                     }
+                    SettingSwitch("Hide app names on tiles", display.hideLabels) {
+                        onDisplayChange(display.copy(hideLabels = it))
+                    }
+                    SettingSwitch("Vibrate when dragging apps", display.haptics) {
+                        onDisplayChange(display.copy(haptics = it))
+                    }
+                    Row(
+                        Modifier.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("Icon size", modifier = Modifier.padding(end = 4.dp))
+                        IconSize.entries.forEach { option ->
+                            if (option == display.iconSize) {
+                                Button(onClick = { onDisplayChange(display.copy(iconSize = option)) }) { Text(option.label) }
+                            } else {
+                                OutlinedButton(onClick = { onDisplayChange(display.copy(iconSize = option)) }) { Text(option.label) }
+                            }
+                        }
+                    }
                     Row(
                         Modifier.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -768,6 +855,10 @@ private fun ParentScreen(
                         OutlinedButton(onClick = onImport) { Text("Restore") }
                     }
                     Text("Show these apps to the kids:", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Tap an app's name for app info or to uninstall it.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
@@ -782,6 +873,7 @@ private fun ParentScreen(
                         val pkgs = shown.map { it.packageName }.toSet()
                         OutlinedButton(onClick = { onSetVisible(pkgs, true) }) { Text("Show all") }
                         OutlinedButton(onClick = { onSetVisible(pkgs, false) }) { Text("Hide all") }
+                        OutlinedButton(onClick = { grouping = true }) { Text("Group apps…") }
                     }
                 }
             }
@@ -791,8 +883,14 @@ private fun ParentScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Image(app.icon, contentDescription = null, modifier = Modifier.size(40.dp))
-                    Text(app.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        Modifier.weight(1f).clickable { manage = app },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Image(app.icon, contentDescription = null, modifier = Modifier.size(40.dp))
+                        Text(app.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     if (app.packageName in pending) {
                         Text("New", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                     }
@@ -818,6 +916,36 @@ private fun ParentScreen(
                     )
                 }
             }
+        }
+        if (grouping) {
+            GroupAppsDialog(
+                apps = apps.filter { it.packageName !in hidden && it.packageName !in pinned && it.packageName !in lockedApps },
+                onCreate = { pkgs, name, locked ->
+                    grouping = false
+                    onGroupApps(pkgs, name, locked)
+                },
+                onDismiss = { grouping = false },
+            )
+        }
+        manage?.let { app ->
+            AlertDialog(
+                onDismissRequest = { manage = null },
+                title = { Text(app.label) },
+                text = { Text("Uninstalling removes the app from this tablet.") },
+                confirmButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = {
+                            manage = null
+                            onAppInfo(app.packageName)
+                        }) { Text("App info") }
+                        TextButton(onClick = {
+                            manage = null
+                            onUninstall(app.packageName)
+                        }) { Text("Uninstall") }
+                    }
+                },
+                dismissButton = { TextButton(onClick = { manage = null }) { Text("Cancel") } },
+            )
         }
         allowFor?.let { app ->
             AlertDialog(
@@ -907,5 +1035,68 @@ private fun PinDialog(
         } else {
             null
         },
+    )
+}
+
+/** Pick two or more apps, name the group and (optionally) lock it; becomes one folder on page 1. */
+@Composable
+private fun GroupAppsDialog(
+    apps: List<AppEntry>,
+    onCreate: (List<String>, String, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var locked by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf(emptySet<String>()) }
+    val shown = remember(apps, query) { apps.filter { it.label.contains(query.trim(), ignoreCase = true) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Group apps into a folder") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(20) },
+                    label = { Text("Folder name (e.g. Games)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = locked, onCheckedChange = { locked = it })
+                    Text("Ask for the PIN to open it")
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search apps") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                    items(shown, key = { it.packageName }) { app ->
+                        val on = app.packageName in chosen
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { chosen = if (on) chosen - app.packageName else chosen + app.packageName },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Checkbox(checked = on, onCheckedChange = null)
+                            Image(app.icon, contentDescription = null, modifier = Modifier.size(32.dp))
+                            Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = chosen.size >= 2,
+                onClick = { onCreate(apps.map { it.packageName }.filter { it in chosen }, name, locked) },
+            ) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

@@ -71,6 +71,43 @@ class LayoutTest {
     }
 
     @Test
+    fun groupAppsBuildsOneFolderAfterPins() {
+        val base = Layout.stock(listOf("a", "b", "c", "d", "e")).pin("a")
+        val l = base.groupApps(listOf("d", "c", "x", "a"), " Games ", locked = true) { "g" }
+        assertEquals(
+            listOf(Item.App("a"), Item.Folder("g", "Games", listOf("d", "c"), locked = true), Item.App("b"), Item.App("e")),
+            l.pages[0],
+        )
+    }
+
+    @Test
+    fun groupAppsPullsFromFoldersAndFavorites() {
+        val start = Layout.stock(listOf("a", "b", "c", "d", "e")).mergeInto("a", "b") { "f1" }
+            .move("c", Dest.Favorites(0))
+        val l = start.groupApps(listOf("a", "c", "d"), "") { "g" }
+        // f1 is left with one app so it dissolves; c leaves favorites.
+        assertEquals(emptyList<String>(), l.favorites)
+        assertEquals(listOf(Item.Folder("g", DEFAULT_FOLDER_NAME, listOf("a", "c", "d")), Item.App("b"), Item.App("e")), l.pages[0])
+    }
+
+    @Test
+    fun groupAppsLeavesLockedFolderAppsAlone() {
+        val start = Layout.stock(listOf("a", "b", "c", "d")).mergeInto("a", "b") { "f1" }
+            .setFolderLocked(FOLDER_PREFIX + "f1", true)
+        val l = start.groupApps(listOf("a", "c", "d"), "G") { "g" }
+        assertEquals(listOf(Item.Folder("f1", DEFAULT_FOLDER_NAME, listOf("b", "a"), locked = true), Item.Folder("g", "G", listOf("c", "d"))), l.pages[0].sortedBy { it.key })
+        // With only one free app left there is nothing to group.
+        assertEquals(start, start.groupApps(listOf("a", "c"), "G"))
+    }
+
+    @Test
+    fun groupAppsNeedsTwoApps() {
+        val l = Layout.stock(abc)
+        assertEquals(l, l.groupApps(listOf("a"), "Solo"))
+        assertEquals(l, l.groupApps(listOf("a", "zzz"), "Solo"))
+    }
+
+    @Test
     fun renameFallsBackToDefault() {
         val l = Layout.stock(abc).mergeInto("a", "b") { "f1" }
         assertEquals("Games", (l.renameFolder(FOLDER_PREFIX + "f1", " Games ").pages[0][0] as Item.Folder).name)

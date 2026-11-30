@@ -17,6 +17,10 @@ data class Backup(
     val background: String = "SYSTEM",
     /** Apps hidden while the tablet is off Wi-Fi. */
     val wifiOnly: Set<String> = emptySet(),
+    val hideLabels: Boolean = false,
+    /** An [IconSize] name. */
+    val iconSize: String = "NORMAL",
+    val haptics: Boolean = true,
 ) {
     fun toJson(): String = JSONObject()
         .put("app", "cubby")
@@ -30,6 +34,9 @@ data class Backup(
         .put("tileColor", tileColor)
         .put("background", background)
         .put("wifiOnly", JSONArray(wifiOnly.sorted()))
+        .put("hideLabels", hideLabels)
+        .put("iconSize", iconSize)
+        .put("haptics", haptics)
         .toString(2)
 
     companion object {
@@ -53,6 +60,9 @@ data class Backup(
                     tileColor = o.optString("tileColor", "WHITE"),
                     background = o.optString("background", "SYSTEM"),
                     wifiOnly = if (w == null) emptySet() else List(w.length()) { w.getString(it) }.toSet(),
+                    hideLabels = o.optBoolean("hideLabels", false),
+                    iconSize = o.optString("iconSize", "NORMAL"),
+                    haptics = o.optBoolean("haptics", true),
                 )
             }
         } catch (e: JSONException) {
